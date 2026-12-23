@@ -4,6 +4,8 @@ export interface Session {
   userId: string | null;
   email: string | null;
   profileComplete: boolean;
+  /** The server stopped accepting the last session, so the user has to sign in again. */
+  expired: boolean;
 }
 
 const EVENT = 'wsb-session';
@@ -11,12 +13,16 @@ let cached: Session | null = null;
 let cachedKey = '';
 
 function read(): Session {
-  const userId = localStorage.getItem('userId');
-  const email = localStorage.getItem('userEmail');
-  const profileComplete = localStorage.getItem('profileComplete') === 'true';
-  const key = `${userId}|${email}|${profileComplete}`;
+  const storedId = localStorage.getItem('userId');
+  // Sessions saved before tokens were kept can't be verified, so they count as signed out.
+  const signedIn = !!storedId && !!getToken();
+  const userId = signedIn ? storedId : null;
+  const email = signedIn ? localStorage.getItem('userEmail') : null;
+  const profileComplete = signedIn && localStorage.getItem('profileComplete') === 'true';
+  const expired = !signedIn && (!!storedId || localStorage.getItem('sessionExpired') === 'true');
+  const key = `${userId}|${email}|${profileComplete}|${expired}`;
   if (!cached || key !== cachedKey) {
-    cached = { userId, email, profileComplete };
+    cached = { userId, email, profileComplete, expired };
     cachedKey = key;
   }
   return cached;
@@ -43,7 +49,13 @@ export function getSession(): Session {
   return read();
 }
 
-export function signIn(userId: string, email: string, profileComplete: boolean) {
+export function getToken(): string | null {
+  return localStorage.getItem('token');
+}
+
+export function signIn(userId: string, token: string, email: string, profileComplete: boolean) {
+  localStorage.removeItem('sessionExpired');
+  localStorage.setItem('token', token);
   localStorage.setItem('isLoggedIn', 'true');
   localStorage.setItem('userId', userId);
   localStorage.setItem('userEmail', email);
@@ -56,7 +68,10 @@ export function markProfileComplete() {
   emit();
 }
 
-export function signOut() {
-  ['isLoggedIn', 'userId', 'userEmail', 'profileComplete'].forEach((k) => localStorage.removeItem(k));
+export function signOut({ expired = false } = {}) {
+  ['isLoggedIn', 'userId', 'userEmail', 'profileComplete', 'token', 'sessionExpired'].forEach((k) =>
+    localStorage.removeItem(k),
+  );
+  if (expired) localStorage.setItem('sessionExpired', 'true');
   emit();
 }

@@ -99,12 +99,34 @@ def password_matches(stored: str, password: str) -> bool:
     return check_password_hash(stored, password)
 
 
+def hash_token(token: str) -> str:
+    # Tokens are random UUIDs, so a fast unsalted hash is enough.
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def token_owns(user_id) -> bool:
+    """True if the request carries the current session token of this user."""
+    scheme, _, token = request.headers.get("Authorization", "").partition(" ")
+    # The type check also keeps a JSON object such as {"$ne": null} out of the Mongo query.
+    if scheme != "Bearer" or not token or not isinstance(user_id, str):
+        return False
+    user = users_collection.find_one({"user_id": user_id}, {"token_hash": 1})
+    stored = (user or {}).get("token_hash")
+    return bool(stored) and hmac.compare_digest(stored, hash_token(token))
+
+
+def sign_in_again():
+    return fail("Your session has ended. Sign in again.", 401)
+
+
 def register_user(email, password):
     if users_collection.find_one({"email": email}):
         return False, "That email already has an account. Try signing in."
     user_id = str(uuid.uuid4())
     token = str(uuid.uuid4())
-    users_collection.insert_one({"user_id": user_id, "email": email, "password": hash_password(password), "token": token})
+    users_collection.insert_one(
+        {"user_id": user_id, "email": email, "password": hash_password(password), "token_hash": hash_token(token)}
+    )
     return True, {"user_id": user_id, "token": token}
 
 
@@ -113,10 +135,11 @@ def authenticate_user(email, password):
     if not user or not password_matches(user["password"], password):
         return False, "Email or password is wrong."
     token = str(uuid.uuid4())
-    update = {"token": token}
+    update = {"token_hash": hash_token(token)}
     if not user["password"].startswith(("scrypt:", "pbkdf2:")):
         update["password"] = hash_password(password)  # upgrade legacy hash on login
-    users_collection.update_one({"email": email}, {"$set": update})
+    # $unset drops the plaintext token that older logins stored.
+    users_collection.update_one({"email": email}, {"$set": update, "$unset": {"token": ""}})
     return True, {"user_id": user["user_id"], "token": token}
 
 
@@ -215,6 +238,8 @@ def chatbot():
     user_id = data.get("user_id") or data.get("userId")
     image_data = data.get("image")
 
+    if user_id and not token_owns(user_id):
+        return sign_in_again()
     if not message and not image_data:
         return fail("Ask something, or add a photo.", 400)
     processed_image = None
@@ -291,6 +316,8 @@ def get_clothing_items():
         max_price = float(request.args.get("max_price", 50000))
     except ValueError:
         return fail("Bad filter values.", 400)
+    if user_id and not token_owns(user_id):
+        return sign_in_again()
 
     prefs = get_preferences(user_id) if user_id else None
     query = fashion_system.generate_default_query(prefs) if prefs else "trending in India"
@@ -329,8 +356,8 @@ def get_clothing_items():
 def save_preferences_route():
     data = request.get_json(silent=True) or {}
     user_id = data.get("user_id") or data.get("userId")
-    if not user_id or not users_collection.find_one({"user_id": user_id}, {"_id": 1}):
-        return fail("Sign in again to save your profile.", 400)
+    if not token_owns(user_id):
+        return sign_in_again()
     allowed = {"firstName", "lastName", "gender", "age", "height", "weight", "stylePreference",
                "seasonalPreference", "colorPreference", "budgetRange", "occasionPreference"}
     prefs = {k: str(v)[:60] for k, v in data.items() if k in allowed}
@@ -341,6 +368,8 @@ def save_preferences_route():
 
 @app.route("/api/preferences/<user_id>", methods=["GET"])
 def get_preferences_route(user_id):
+    if not token_owns(user_id):
+        return sign_in_again()
     prefs = get_preferences(user_id)
     if prefs:
         return jsonify({"success": True, "preferences": prefs}), 200

@@ -1,3 +1,5 @@
+import { getToken, signOut } from './session';
+
 export interface Product {
   id: string;
   name: string;
@@ -27,13 +29,13 @@ function fallbackMessage(status: number) {
   return 'Something went wrong.';
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function request<T>(path: string, init?: RequestInit, token = getToken()): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (init?.body) headers['Content-Type'] = 'application/json';
+  if (token) headers.Authorization = `Bearer ${token}`;
   let res: Response;
   try {
-    res = await fetch(`${BASE}${path}`, {
-      ...init,
-      headers: init?.body ? { 'Content-Type': 'application/json' } : undefined,
-    });
+    res = await fetch(`${BASE}${path}`, { ...init, headers });
   } catch {
     throw new ApiError("Couldn't reach the server. Is it running?", 0);
   }
@@ -43,6 +45,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   } catch {
     /* non-JSON error page */
   }
+  // Only end the session that was actually refused: a newer sign-in may have replaced it meanwhile.
+  if (res.status === 401 && token && token === getToken()) signOut({ expired: true });
   if (!res.ok || data.success === false) {
     const msg = typeof data.message === 'string' ? data.message : fallbackMessage(res.status);
     throw new ApiError(msg, res.status);
@@ -55,14 +59,15 @@ const post = <T>(path: string, body: unknown) =>
 
 export const api = {
   login: (email: string, password: string) =>
-    post<{ user_id: string }>('/login', { email, password }),
+    post<{ user_id: string; token: string }>('/login', { email, password }),
 
   register: (email: string, password: string) =>
-    post<{ user_id: string }>('/register', { email, password }),
+    post<{ user_id: string; token: string }>('/register', { email, password }),
 
-  hasPreferences: async (userId: string) => {
+  // Takes the token as an argument because login calls this before the session is stored.
+  hasPreferences: async (userId: string, token: string) => {
     try {
-      await request(`/preferences/${encodeURIComponent(userId)}`);
+      await request(`/preferences/${encodeURIComponent(userId)}`, undefined, token);
       return true;
     } catch {
       return false;

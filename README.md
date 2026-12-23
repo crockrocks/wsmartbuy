@@ -144,11 +144,13 @@ docker run --env-file backend/.env -p 8000:8000 wsmartbuy
 | POST | `/api/register`, `/api/login` | Accounts |
 | POST | `/api/preferences` | Save profile preferences |
 | GET | `/api/preferences/<user_id>` | Read preferences |
-| GET | `/api/clothing` | Personalised product feed (`query`, `category`, `page`, `min_price`, `max_price`) |
+| GET | `/api/clothing` | Product feed, personalised with `user_id` (`category`, `page`, `min_price`, `max_price`) |
 | POST | `/api/chatbot` | Stylist chat, text and/or base64 image |
 | POST | `/api/tryon` | Start a try-on job (`person_image`, plus `garment_image` or `garment_url`) |
 | GET | `/api/tryon/<job_id>` | Poll a try-on job |
 | GET | `/health` | Health check, with today's usage against the daily caps |
+
+Register and login return a `user_id` and a session `token`. Both preferences routes, and the feed or stylist when a `user_id` is sent, need `Authorization: Bearer <token>` for that user and answer 401 without it. Guests leave out `user_id`. An account has one active token (only its SHA-256 hash is stored), so signing in again ends the earlier session.
 
 ## Status
 

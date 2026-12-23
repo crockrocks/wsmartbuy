@@ -2,11 +2,12 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { api } from '../lib/api';
-import { signIn } from '../lib/session';
+import { signIn, useSession } from '../lib/session';
 
 export default function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const isLogin = mode === 'login';
   const navigate = useNavigate();
+  const { expired } = useSession();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -21,13 +22,13 @@ export default function AuthPage({ mode }: { mode: 'login' | 'register' }) {
     setBusy(true);
     try {
       if (isLogin) {
-        const { user_id } = await api.login(email.trim(), password);
-        const done = await api.hasPreferences(user_id);
-        signIn(user_id, email.trim(), done);
+        const { user_id, token } = await api.login(email.trim(), password);
+        const done = await api.hasPreferences(user_id, token);
+        signIn(user_id, token, email.trim(), done);
         navigate(done ? '/shop' : '/profile-setup', { replace: true });
       } else {
-        const { user_id } = await api.register(email.trim(), password);
-        signIn(user_id, email.trim(), false);
+        const { user_id, token } = await api.register(email.trim(), password);
+        signIn(user_id, token, email.trim(), false);
         navigate('/profile-setup', { replace: true });
       }
     } catch (err) {
@@ -42,6 +43,7 @@ export default function AuthPage({ mode }: { mode: 'login' | 'register' }) {
       <div className="w-full max-w-sm animate-rise">
         <p className="label">{isLogin ? 'Welcome back' : 'Two minutes, then it’s yours'}</p>
         <h1 className="mt-3 text-4xl tracking-tight">{isLogin ? 'Sign in' : 'Create your profile'}</h1>
+        {isLogin && expired && <p className="mt-3 text-sm text-muted">Your session ended. Sign in again.</p>}
         <form onSubmit={submit} className="mt-8 space-y-4" noValidate>
           <label className="block">
             <span className="mb-1.5 block text-sm">Email</span>
