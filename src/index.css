@@ -1,0 +1,31 @@
+@import '@fontsource-variable/fraunces';
+@import '@fontsource-variable/inter';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body { @apply bg-paper text-ink font-sans antialiased; }
+  h1, h2, h3 { @apply font-serif; font-optical-sizing: auto; }
+  ::selection { @apply bg-accent text-paper; }
+  :focus-visible { @apply outline outline-2 outline-offset-2 outline-accent; }
+}
+
+@layer components {
+  .wrap { @apply mx-auto w-full max-w-6xl px-5 sm:px-8; }
+  .label { @apply text-[11px] font-medium uppercase tracking-label text-muted; }
+  .btn { @apply inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full px-5 py-2.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40; }
+  .btn-ink { @apply btn bg-ink text-paper hover:bg-accent; }
+  .btn-line { @apply btn border border-ink/80 text-ink hover:bg-ink hover:text-paper; }
+  .btn-quiet { @apply btn px-3 text-muted hover:text-ink; }
+  .field { @apply w-full rounded-lg border border-line bg-surface px-4 py-2.5 text-sm text-ink placeholder:text-muted/70 focus:border-ink focus:outline-none; }
+  .chip { @apply rounded-full border border-line px-3.5 py-1.5 text-sm text-ink transition-colors hover:border-ink; }
+  .chip-on { @apply border-ink bg-ink text-paper hover:border-ink; }
+  .skeleton { @apply animate-shimmer bg-[length:800px_100%] bg-gradient-to-r from-line/50 via-line to-line/50; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

@@ -1,0 +1,10 @@
+.git
+node_modules
+dist
+.env
+*.env
+backend/.env
+backend/.venv
+backend/__pycache__
+backend/daily_budget.json
+tryon-worker

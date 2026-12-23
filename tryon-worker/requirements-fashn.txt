@@ -1,0 +1,4 @@
+# FASHN VTON 1.5. Install with --no-deps: the packages ask for onnxruntime-gpu (CUDA) and a second
+# copy of OpenCV, neither of which belongs here.
+fashn-vton @ https://github.com/fashn-AI/fashn-vton-1.5/archive/194a30deb69ebf9acc445a13a8695a0d85aa16ea.zip
+fashn-human-parser==0.1.1
