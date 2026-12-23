@@ -2,6 +2,8 @@
 
 An AI fashion shopping assistant. Tell it your style, budget and body type once, then shop from a feed of real products picked for you, ask a stylist chatbot for outfit advice (with photos), and try garments on virtually.
 
+**Live demo:** switched on from [harsh-pant.vercel.app](https://harsh-pant.vercel.app/#projects) when my PC is running it.
+
 ## Features
 
 - **Personalised shop feed**: live product listings pulled from Google Shopping (via Serper), built from your saved preferences and filtered by price and category. One upstream fetch per user (or one shared feed for guests) is cached in MongoDB and serves every filter and page.
@@ -18,16 +20,96 @@ An AI fashion shopping assistant. Tell it your style, budget and body type once,
 | Frontend | React 19, TypeScript, Vite, Tailwind CSS (route-level code splitting, self-hosted fonts) |
 | Backend | Flask, PyMongo, flask-limiter, gunicorn |
 | AI | Gemma 4 12B on llama.cpp or Groq, Serper (Google Shopping), FASHN VTON 1.5 on PyTorch ROCm (try-on) |
-| Data | MongoDB Atlas (users, preferences, product cache) |
+| Data | MongoDB (users, preferences, product cache) |
 
-## How it works
+## Architecture
 
+A Flask API serves the React build and talks to three things: a language model, Google Shopping (through Serper) and a try-on worker on the GPU.
+
+```mermaid
+flowchart TB
+  SPA["React SPA<br/>shop, stylist, fitting room"]
+  subgraph APP["Container: Flask on gunicorn"]
+    GUARD["Per-IP rate limits<br/>shared daily caps"]
+    FEED["Product feed"]
+    STYLIST["Stylist pipeline"]
+    TRYON["Try-on proxy<br/>fetches store images safely"]
+  end
+  MONGO[("MongoDB<br/>users, preferences, product cache")]
+  SERPER["Serper<br/>Google Shopping"]
+  LLM["Language model<br/>Gemma 4 on llama.cpp, or Groq"]
+  subgraph GPU["Windows process on the GPU"]
+    WORKER["Try-on worker<br/>FASHN VTON 1.5"]
+  end
+
+  SPA -->|"REST /api"| GUARD
+  GUARD --> FEED
+  GUARD --> STYLIST
+  GUARD --> TRYON
+  FEED <--> MONGO
+  FEED -->|"cache miss"| SERPER
+  STYLIST --> LLM
+  STYLIST --> SERPER
+  TRYON -->|"bearer token"| WORKER
 ```
-React app ──► Flask API ──► FashionRecommendationSystem ──► Gemma or Groq (query rewrite, advice, image analysis)
-                 │                     └──────────────────► Serper (products)
-                 ├──► tryon-worker (virtual try-on, local GPU)
-                 └──► MongoDB (users, preferences, cached results)
+
+### Asking the stylist
+
+```mermaid
+sequenceDiagram
+  actor U as Visitor
+  participant A as Flask API
+  participant M as Language model
+  participant S as Serper
+
+  U->>A: Question, optionally with a photo
+  opt Photo attached
+    A->>M: Describe the garment
+  end
+  A->>M: Rewrite as a shopping search
+  A->>M: Write styling advice
+  loop Up to 3 searches
+    A->>S: Google Shopping, India
+  end
+  A-->>U: Advice and matching products
 ```
+
+### Virtual try-on
+
+A generation takes about 23 seconds, so it runs as a job that the browser polls.
+
+```mermaid
+sequenceDiagram
+  actor U as Visitor
+  participant A as Flask API
+  participant W as GPU worker
+
+  U->>A: Person photo and garment
+  A->>A: Fetch the store image (public hosts only)
+  A->>W: POST /jobs
+  alt Queue full or model loading
+    W-->>A: 503
+    A-->>U: Busy, today's quota is refunded
+  else Accepted
+    W-->>A: Job id
+    A-->>U: 202 with job id
+    loop Until finished
+      U->>A: GET /api/tryon/id
+      A->>W: GET /jobs/id
+    end
+    A-->>U: Generated image
+  end
+```
+
+### Design decisions
+
+| Decision | Why | Trade-off |
+|---|---|---|
+| One cached fetch per feed (2 h per user, 6 h for guests) | Filters and pages cost nothing extra upstream | Prices can be hours old |
+| Try-on in its own process | Docker Desktop can't pass an AMD GPU into a container | Two things to start |
+| One GPU job at a time, short queue | Predictable memory use on a 16 GB card | Visitors wait in line |
+| Any OpenAI-compatible model server | Switch between a local model and Groq with two settings | Only the common features are used |
+| Limits and try-on jobs held in memory | No extra service to run | One web worker, and a restart forgets them |
 
 ## Running locally
 
